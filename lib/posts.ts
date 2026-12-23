@@ -37,7 +37,7 @@ export const getPosts = async (
       .filter((name) => !ignore.includes(name))
       .map(async (name) => {
         const filename = path.join(POSTS_DIRECTORY, lang ?? Lang.ES, name)
-        const raw = fs.readFileSync(filename)
+        const raw = fs.readFileSync(filename, 'utf8')
 
         const { frontmatter } = await compileMDX<Post>({
           source: raw,
@@ -71,7 +71,7 @@ export const getPosts = async (
 export const getPost = cache(
   async (slug: string, lang = Lang.ES): Promise<CompileMDXResult<Post>> => {
     const filename = path.join(POSTS_DIRECTORY, lang, slug + '.mdx')
-    const raw = fs.readFileSync(filename)
+    const raw = fs.readFileSync(filename, 'utf8')
 
     return await compileMDX<Post>({
       source: raw,

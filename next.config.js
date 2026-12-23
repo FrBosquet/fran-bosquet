@@ -1,7 +1,25 @@
 /* eslint-disable no-console */
 const chokidar = require('chokidar')
 const { exec } = require('child_process')
-const fs = require('fs')
+const { PHASE_DEVELOPMENT_SERVER } = require('next/constants')
+
+const watchImages = () => {
+  // The config can be evaluated more than once per process
+  if (globalThis.__imagesWatcher) return
+  globalThis.__imagesWatcher = true
+
+  console.log('Running in dev mode. Watching images')
+
+  chokidar
+    .watch('public/images/*.(jpg|JPG|jpeg|JPEG|png|PNG)', {
+      persistent: true
+    })
+    .on('add', () => {
+      console.log('Image added. Regenerating images')
+
+      exec('pnpm images')
+    })
+}
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -9,41 +27,6 @@ const nextConfig = {
   pageExtensions: ['tsx', 'ts', 'mdx'],
   experimental: {
     mdxRs: true
-  },
-  webpack: (config, { dev, isServer, nextRuntime }) => {
-    if (dev && isServer && nextRuntime === 'nodejs') {
-      console.log('Running in dev mode. Watching folders')
-
-      config.plugins.push((nextConfig) => {
-        chokidar
-          .watch('public/images/*.(jpg|JPG|jpeg|JPEG|png|PNG)', {
-            persistent: true
-          })
-          .on('add', () => {
-            console.log('Image added. Regenerating images')
-
-            exec('pnpm images')
-          })
-
-        // Watch MDX files for changes to trigger HMR
-        chokidar
-          .watch('posts/**/*.mdx', {
-            persistent: true,
-            ignoreInitial: true
-          })
-          .on('change', (path) => {
-            console.log(`MDX file changed: ${path}. Triggering rebuild...`)
-            // Touch the posts page to trigger Next.js rebuild
-            const time = new Date()
-            const pagePath = 'app/(es)/posts/[slug]/page.tsx'
-            fs.utimesSync(pagePath, time, time)
-          })
-
-        return nextConfig
-      })
-    }
-
-    return config
   },
   async rewrites() {
     return {
@@ -74,4 +57,21 @@ const nextConfig = {
 }
 
 const withMDX = require('@next/mdx')()
-module.exports = withMDX(nextConfig)
+
+module.exports = (phase) => {
+  if (phase !== PHASE_DEVELOPMENT_SERVER) return withMDX(nextConfig)
+
+  watchImages()
+
+  return withMDX({
+    ...nextConfig,
+    turbopack: {
+      rules: {
+        // Refresh the page when a post changes
+        '**/lib/posts.ts': {
+          loaders: ['./scripts/posts-dependency-loader.js']
+        }
+      }
+    }
+  })
+}

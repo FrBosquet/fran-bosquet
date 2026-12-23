@@ -5,12 +5,13 @@ import { Lang, engDescription, getPost, getPostSlugs } from 'lib/posts'
 import { Metadata } from 'next'
 
 type Props = {
-  params: {
+  params: Promise<{
     slug: string
-  }
+  }>
 }
 
-export default async function Page({ params: { slug } }: Props) {
+export default async function Page({ params }: Props) {
+  const { slug } = await params
   const { frontmatter, content } = await getPost(slug, Lang.EN)
 
   return (
@@ -29,16 +30,17 @@ export async function generateStaticParams() {
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const post = await getPost(params.slug, Lang.EN)
+  const { slug } = await params
+  const post = await getPost(slug, Lang.EN)
 
   return {
     title: `${post.frontmatter.title as string} | Fran Bosquet`,
     description: (post.frontmatter.description as string) || engDescription,
     robots: 'index, follow',
     alternates: {
-      canonical: `/posts/${params.slug}`,
+      canonical: `/posts/${slug}`,
       languages: {
-        'en-US': `/en/posts/${params.slug}`,
+        'en-US': `/en/posts/${slug}`,
         ...(post.frontmatter.esSlug && {
           'es-ES': `https://www.franbosquet.com/posts/${post.frontmatter.esSlug}`
         })
