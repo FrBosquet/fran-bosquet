@@ -1,1 +1,1 @@
-This projects uses Nextjs 14 app router
+This projects uses Next.js 16 app router

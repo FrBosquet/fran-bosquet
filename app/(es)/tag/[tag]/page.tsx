@@ -3,10 +3,11 @@ import { Lang, getPosts } from 'lib/posts'
 import Link from 'next/link'
 
 export default async function Page({
-  params: { tag }
+  params
 }: {
-  params: { tag: string }
+  params: Promise<{ tag: string }>
 }) {
+  const { tag } = await params
   const posts = await getPosts(Lang.ES, tag)
 
   return (
