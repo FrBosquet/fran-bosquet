@@ -162,3 +162,11 @@ Respecto a la especificación, a día de hoy se encuentra en [draft](https://dra
 Sin embargo es un paso adelante en la web y espero con ansias que pronto se convierta en un estándar que todos los navegadores implementen. Hasta entonces, disfrutemos en nuestros _chromiums_ del futuro de la web.
 
 Un saludo y gracias por leerme
+
+> ## Postmortem: Diciembre de 2026
+>
+> Dos años después, este blog ya no usa `next-view-transitions`. Lo que pedía más arriba ha terminado pasando: **React** incluye su propio componente `<ViewTransition>` y **Next.js 16** lo soporta en _app router_ sin configurar nada. La librería cumplió su papel mientras no había otra cosa, pero hoy es una dependencia para algo que ya viene de serie. Así que si has llegado hasta aquí buscando cómo hacerlo, sáltate mi implementación y ve directo a [la guía oficial](https://nextjs.org/docs/app/guides/view-transitions).
+>
+> También toca reconocer que lo de "queda genial" fue muy optimista por mi parte, y de eso no tiene la culpa la librería. Le puse nombre al título, la descripción y la imagen de todos los posts de la portada, así que al entrar en uno el navegador movía más de 60 animaciones a la vez, casi todas de posts que no habías pulsado. Además, un texto que cambia de tamaño y de saltos de línea no se transforma en otro: Se ven los dos superpuestos, como si fueran fantasmas. Ahora solo viaja la imagen del post que abres, y el resto de la página hace un _fade_ corto.
+>
+> La vuelta tenía trampa. **React** se salta a propósito la animación cuando usas el botón atrás del navegador, para que este pueda restaurar el _scroll_ al momento. Se puede recuperar con un pequeño componente que intercepta la navegación (con la [Navigation API](https://developer.mozilla.org/en-US/docs/Web/API/Navigation_API)) y se encarga él de devolverte a la altura en la que estabas. Eso sí, es una ñapa que depende de un detalle interno de **React**, así que el día que lo cambien me quedaré otra vez sin animación (el botón seguirá funcionando, eso espero). El resto del post lo dejo tal cual, porque la explicación de cómo funciona la API sigue siendo válida. Lo de ponerle nombre a todo lo que se mueve, mejor no me lo copies.

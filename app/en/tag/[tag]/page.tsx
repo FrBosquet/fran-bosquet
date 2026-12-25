@@ -1,3 +1,4 @@
+import { PageTransition } from 'components/page-transition'
 import { PostLink } from 'components/post-link'
 import { Lang, getPosts } from 'lib/posts'
 import Link from 'next/link'
@@ -11,7 +12,7 @@ export default async function Page({
   const posts = await getPosts(Lang.EN, tag)
 
   return (
-    <>
+    <PageTransition>
       <h1 className="pb-6 text-xl">
         Post containing tag{' '}
         <pre className="inline text-teal-300 hover:text-orange-400">
@@ -24,6 +25,6 @@ export default async function Page({
           return <PostLink key={post.slug} lang={Lang.EN} post={post} />
         })}
       </section>
-    </>
+    </PageTransition>
   )
 }

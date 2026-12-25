@@ -1,3 +1,4 @@
+import { PageTransition } from 'components/page-transition'
 import { PostBacklink } from 'components/post-backlink'
 import { PostContent } from 'components/post-content'
 import { PostHeader } from 'components/post-header'
@@ -15,11 +16,13 @@ export default async function Page({ params }: Props) {
   const { frontmatter, content } = await getPost(slug, Lang.ES)
 
   return (
-    <PostContent>
-      <PostBacklink href="/" />
-      <PostHeader lang={Lang.ES} {...frontmatter} slug={slug} />
-      {content}
-    </PostContent>
+    <PageTransition>
+      <PostContent>
+        <PostBacklink href="/" />
+        <PostHeader lang={Lang.ES} {...frontmatter} slug={slug} />
+        {content}
+      </PostContent>
+    </PageTransition>
   )
 }
 

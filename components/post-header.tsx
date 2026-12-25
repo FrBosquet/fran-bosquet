@@ -1,7 +1,9 @@
+import { POST_IMAGE_SIZES } from 'lib/constants'
 import { Lang } from 'lib/posts'
 import Image from 'next/image'
 import { getDateString } from '../lib/dateFormatter'
 import { Post } from '../lib/types'
+import { PostImageTransition } from './post-image-transition'
 import { Tag } from './Tag'
 
 type Props = Post & { lang: Lang }
@@ -17,41 +19,29 @@ export const PostHeader = ({
 }: Props) => {
   return (
     <header className="mb-4 border-b-2 border-gray-500 pb-2">
-      <h1
-        className="bg-gradient-to-r from-teal-100 to-orange-200 bg-clip-text py-2 font-mono text-4xl text-transparent md:text-5xl"
-        style={{
-          viewTransitionName: slug
-        }}
-      >
+      <h1 className="bg-gradient-to-r from-teal-100 to-orange-200 bg-clip-text py-2 font-mono text-4xl text-transparent md:text-5xl">
         {title}
       </h1>
       {description ? (
-        <p
-          className="py-4 text-sm uppercase text-teal-200"
-          style={{
-            viewTransitionName: `desc-${slug}`
-          }}
-        >
-          {description}
-        </p>
+        <p className="py-4 text-sm uppercase text-teal-200">{description}</p>
       ) : null}
       {image ? (
         <>
-          <Image
-            priority
-            alt="splash"
-            blurDataURL={`/images/placeholder/${image.src}.webp`}
-            className="relative my-2 h-60 w-full overflow-hidden rounded-lg shadow-lg"
-            height={240}
-            placeholder="blur"
-            src={`/images/${image.src}.webp`}
-            style={{
-              objectFit: 'cover',
-              viewTransitionName: `img-${slug}`
-            }}
-            title="splash"
-            width={700}
-          />
+          <PostImageTransition slug={slug}>
+            <Image
+              priority
+              alt="splash"
+              blurDataURL={`/images/placeholder/${image.src}.webp`}
+              className="relative my-2 h-60 w-full overflow-hidden rounded-lg shadow-lg"
+              height={240}
+              placeholder="blur"
+              sizes={POST_IMAGE_SIZES}
+              src={`/images/${image.src}.webp`}
+              style={{ objectFit: 'cover' }}
+              title="splash"
+              width={700}
+            />
+          </PostImageTransition>
           <section className="pb-1 text-xs text-slate-600">
             <div>
               Foto de{' '}
