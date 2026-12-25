@@ -1,5 +1,5 @@
 import { BackIcon } from 'components/icons'
-import { Link } from 'next-view-transitions'
+import Link from 'next/link'
 
 type Props = {
   href: string

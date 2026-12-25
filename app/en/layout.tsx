@@ -1,10 +1,10 @@
 import { Analytics } from '@vercel/analytics/react'
 import { Footer } from 'components/footer'
 import { Header } from 'components/Header'
+import { HistoryTransition } from 'components/history-transition'
 import { ProgressBar } from 'components/progress-bar'
 import { engDescription } from 'lib/posts'
 import { Metadata, Viewport } from 'next'
-import { ViewTransitions } from 'next-view-transitions'
 import { Poppins } from 'next/font/google'
 import React from 'react'
 import 'styles/globals.css'
@@ -60,29 +60,28 @@ const poppins = Poppins({
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <ViewTransitions>
-      <html lang="en-US">
-        <body>
-          <main className={`${poppins.variable} font-sans text-gray-200`}>
-            <section className="flex min-h-screen flex-col">
-              <Header>Coding blog</Header>
-              <article className="flex-1 bg-gradient-to-b from-gray-900 to-gray-800">
-                <div
-                  className="
-                mx-auto max-w-7xl
-                p-4 lg:px-8
-              "
-                >
-                  {children}
-                </div>
-                <Footer />
-                <Analytics />
-                <ProgressBar />
-              </article>
-            </section>
-          </main>
-        </body>
-      </html>
-    </ViewTransitions>
+    <html lang="en-US">
+      <body>
+        <main className={`${poppins.variable} font-sans text-gray-200`}>
+          <section className="flex min-h-screen flex-col">
+            <Header>Coding blog</Header>
+            <article className="flex-1 bg-gradient-to-b from-gray-900 to-gray-800">
+              <div
+                className="
+              mx-auto max-w-7xl
+              p-4 lg:px-8
+            "
+              >
+                {children}
+              </div>
+              <Footer />
+              <Analytics />
+              <ProgressBar />
+              <HistoryTransition />
+            </article>
+          </section>
+        </main>
+      </body>
+    </html>
   )
 }

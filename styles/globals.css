@@ -9,3 +9,66 @@
     background-size: cover;
   }
 }
+
+/* View transitions */
+::view-transition {
+  /* Keep the page clickable while a transition runs */
+  pointer-events: none;
+}
+
+/* Outgoing page leaves quickly, incoming one waits for it: the texts never
+   overlap */
+::view-transition-old(.page) {
+  animation: 120ms ease-out both vt-fade-out;
+}
+
+::view-transition-new(.page) {
+  animation:
+    240ms ease-out 100ms both vt-fade-in,
+    360ms cubic-bezier(0.22, 1, 0.36, 1) 100ms both vt-rise;
+}
+
+::view-transition-group(.post-image) {
+  z-index: 1;
+  overflow: clip;
+  border-radius: 0.5rem;
+  animation-duration: 420ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Crop the snapshots instead of stretching them: the thumbnail is portrait and
+   the post image is landscape */
+::view-transition-old(.post-image),
+::view-transition-new(.post-image) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation-duration: 200ms;
+}
+
+@keyframes vt-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes vt-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes vt-rise {
+  from {
+    transform: translateY(12px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
+}
