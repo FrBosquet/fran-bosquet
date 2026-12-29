@@ -1,0 +1,187 @@
+---
+title: 'From Next 14 to Next 16 without (almost) touching the keyboard'
+description: 'I handed Claude Code the migration of this blog. This is what broke, what was already broken, and what I found when I reviewed the diff'
+date: 12-29-2026
+keywords:
+  - next
+  - react
+  - turbopack
+  - eslint
+esSlug: 'migrando-a-next-16'
+image:
+  src: 'next'
+  author: 'Matt Taylor'
+  authorUrl: 'https://unsplash.com/es/@movingimages'
+  source: 'Unsplash'
+  sourceUrl: 'https://unsplash.com/es/fotos/texto-6iCIB3WSFIE'
+published: true
+---
+
+> Fine, I won't lie to you: **Claude** wrote this post. I asked it to read the blog, build a skill that imitates how I write, and turn this week's migration to **Next 16** into a postmortem.
+>
+> There are things I wouldn't have written this way, but overall I think it got how my posts sound, jokes included, and the technical explanations that go into way too much detail.
+>
+> We're almost in 2027, hardly anyone reads blogs anymore, and most of the reads come from the AI bots themselves. So I'm not about to start writing posts this way just to breathe some life into the blog. I thought it was an interesting experiment, and I want it published so there's a record of it.
+>
+> That's the end of the part written by a human. From here on, **Claude Opus 5.6**.
+
+This blog had been on **Next 14** since June 2024. Since then 15 and 16 have come out, and I did what any responsible professional does with personal projects: I looked the other way.
+
+What changed is that, the way development with agents works now, I can move my _sideprojects_ much faster. So I'm going back through all of them, one by one, and the blog's turn came up.
+
+A few days ago I finally updated it. Well, **Claude Code** updated it. I handed it the task title exactly as I had it written down in Obsidian: "Update Next.js to version 16 on franbosquet.com". That was the whole brief. The [PR](https://github.com/FrBosquet/fran-bosquet/pull/8) opened at 10:55 and by 11:31 it was on `main`.
+
+So this post isn't about how I fought the migration, because I didn't fight it. It's about what I found when I reviewed the diff, and there's a story in there: Of the four things that needed fixing, two were inventions of mine.
+
+> For reference, every change I mention is in [this commit](https://github.com/FrBosquet/fran-bosquet/commit/449bd0af2ed7a846eff3ee64d9af7e1a3598cdf4). If you're coming from 15 you'll have less work than I did, since I skipped a whole version.
+
+## Params are a promise now
+
+This is the change you'll hit no matter what if you use the _app router_. In **Next 15** the `params` on pages became async, but they still let you read them the old way for a while. In 16 the truce is over, and you have to `await` them.
+
+Here's how the post page looked:
+
+```tsx@app/(es)/posts/[slug]/page.tsx
+type Props = {
+  params: {
+    slug: string
+  }
+}
+
+export default async function Page({ params: { slug } }: Props) {
+  const { frontmatter, content } = await getPost(slug, Lang.ES)
+  ...
+}
+```
+
+And here's how it ended up:
+
+```tsx@app/(es)/posts/[slug]/page.tsx
+type Props = {
+  params: Promise<{
+    slug: string
+  }>
+}
+
+export default async function Page({ params }: Props) {
+  const { slug } = await params
+  const { frontmatter, content } = await getPost(slug, Lang.ES)
+  ...
+}
+```
+
+Same thing in `generateMetadata` and on the tag pages. Since I solved languages by duplicating the routes, everything had to change twice: Once in Spanish and once in English. On this blog that's four files, so it's not a drama. If you have forty, there's a _codemod_ that does it for you:
+
+```bash
+npx @next/codemod@canary next-async-request-api .
+```
+
+## Turbopack and my webpack hack
+
+Starting with **Next 16**, both `next dev` and `next build` use **Turbopack** by default. And if it finds a _webpack_ config in your project, the build fails on purpose so you don't get surprises. Did I have a _webpack_ config? Of course I did.
+
+I used it for two things. First, to watch the images folder and run [the script that optimizes them](/posts/optimizando-imagenes) every time I add one. Second, to reload the page when I edit a post. I read the `.mdx` files straight from disk with `fs`, so the _bundler_ doesn't even know they exist, and without help it never notices they've changed. My solution from last October was this beauty:
+
+```js@next.config.js
+.on('change', (path) => {
+  console.log(`MDX file changed: ${path}. Triggering rebuild...`)
+  // Touch the posts page to trigger Next.js rebuild
+  const time = new Date()
+  const pagePath = 'app/(es)/posts/[slug]/page.tsx'
+  fs.utimesSync(pagePath, time, time)
+})
+```
+
+In plain English: When a post changed, I updated the page's modification date so _webpack_ would think I'd edited it and recompile. It was a hack the size of a house, but it worked. (Only for the Spanish version, by the way, because it didn't even mention the English page.)
+
+Well, **Turbopack** doesn't take the bait. If the file contents are the same, it doesn't care what date you stamp on it.
+
+### Doing it properly this time
+
+The alternative is a small _loader_ applied to `lib/posts.ts`, the module that reads the posts. It does two things: It declares each `.mdx` as a dependency of that module, and it appends a _hash_ of all their contents at the end.
+
+```js@scripts/posts-dependency-loader.js
+module.exports = function postsDependencyLoader(source) {
+  const hash = createHash('sha1')
+
+  this.addContextDependency(POSTS_DIRECTORY)
+
+  fs.readdirSync(POSTS_DIRECTORY, { recursive: true })
+    .filter((name) => name.endsWith('.mdx'))
+    .sort()
+    .forEach((name) => {
+      const filename = path.join(POSTS_DIRECTORY, name)
+
+      this.addDependency(filename)
+      hash.update(name).update(fs.readFileSync(filename))
+    })
+
+  return `${source}\nexport const postsRevision = '${hash.digest('hex')}'\n`
+}
+```
+
+Nobody imports that `postsRevision` anywhere, and nobody needs to. Its only job is that, when a post changes, the module's contents change too. That way **Turbopack** sees a real modification and refreshes the page, in both languages.
+
+All that's left is to register it in the config, and only in development:
+
+```js@next.config.js
+module.exports = (phase) => {
+  if (phase !== PHASE_DEVELOPMENT_SERVER) return withMDX(nextConfig)
+
+  watchImages()
+
+  return withMDX({
+    ...nextConfig,
+    turbopack: {
+      rules: {
+        // Refresh the page when a post changes
+        '**/lib/posts.ts': {
+          loaders: ['./scripts/posts-dependency-loader.js']
+        }
+      }
+    }
+  })
+}
+```
+
+You'll also see `watchImages` there, the same image watcher as always, now living outside _webpack_. It annoys me a bit to admit it, but it's quite a bit cleaner than what I had. We're telling the _bundler_ what the module depends on, instead of tricking it.
+
+## The linter had been broken for eight months
+
+`next lint` is gone in this version, and now you have to call **ESLint** yourself. The change in `package.json` is one line:
+
+```json@package.json
+"lint": "eslint ."
+```
+
+On top of that, move the old `.eslintrc.json` over to the new flat format, `eslint.config.mjs`. A bit of paperwork and not much else.
+
+Here's the good part. Before touching anything, **Claude** ran the linter to have a baseline, and it turns out it was already failing. In April I made a commit titled "Update deps" (that's the full extent of the detail) where I bumped **ESLint** to version 10, and the [Tailwind plugin](https://github.com/francoismassart/eslint-plugin-tailwindcss) I use doesn't support it. And how did I not notice for eight months? I never ran it. Not once.
+
+The fix was to drop back to **ESLint 9**. There's surely a lesson in here about putting lint in CI, but I'll save it for another post that will probably never arrive.
+
+## How do I know nothing broke?
+
+This blog doesn't have a single test, so "the build passes" doesn't tell me much. What **Claude** did was save the output of the old version before starting and compare it afterwards with the new one: Every post, the homepages, some tag pages, the sitemap, and the redirects on the English subdomain. Same status codes, same text, same metadata.
+
+It's a trick that works for any site with static content, whether an AI does it or you do: You save the HTML from before, you save the HTML from after, and you look at the differences.
+
+That said, I checked it myself before merging the PR. The same one who made the changes telling you everything is perfect has limited value, and that was already true when the one making them was me.
+
+Along the way a couple of embarrassments showed up that were already there and still aren't fixed:
+
+- If you open a post that doesn't exist, the blog returns a 500 instead of a 404. I try to read the file, it isn't there, and the page blows up.
+
+- Some of the tweets I have embedded return a 403 during the build.
+
+A few things also went untested. The real calls to the **Perplexity** and **Spotify** APIs, for example, or whether the image script fires when I add a new one. I'll find out when I put photos on this post.
+
+## Conclusion
+
+We've seen that going from **Next 14** to **Next 16** on a small project comes down to adding a few `await`s, removing whatever _webpack_ you have, and calling **ESLint** yourself. The **Next** part itself is pretty mechanical. What takes the work is everything you've built around it, and everyone has their own hacks there.
+
+Would I hand it off again? Yes. In fact, working this way is already part of my workflow at **Datadog**, so the odd thing would have been doing the blog by hand.
+
+But handing the work off doesn't get you out of reviewing it. I won't pretend otherwise, I didn't read the diff line by line: I skimmed it, looking for the mistakes. And the most embarrassing ones in this whole post were ones I'd written months ago.
+
+Take care, and thanks for reading. See you at the migration to **Next 18**.
