@@ -1,0 +1,178 @@
+---
+title: 'De Next 14 a Next 16 sin tocar (casi) el teclado'
+description: 'Le encargué a Claude Code la migración de este blog. Esto es lo que se rompió, lo que ya estaba roto y lo que me encontré al revisar el diff'
+date: 12-29-2026
+keywords:
+  - next
+  - react
+  - turbopack
+  - eslint
+image:
+  src: 'reboot'
+  author: 'Retrosuply'
+  authorUrl: 'https://unsplash.com/@retrosupply?utm_source=unsplash&utm_medium=referral&utm_content=creditCopyText'
+  source: 'Unsplash'
+  sourceUrl: 'https://unsplash.com/es/fotos/jLwVAUtLOAQ?utm_source=unsplash&utm_medium=referral&utm_content=creditCopyText'
+published: true
+---
+
+Este blog llevaba en **Next 14** desde junio de 2024. En ese tiempo han salido la 15 y la 16, y yo he hecho lo que hace cualquier profesional responsable con sus proyectos personales: Mirar para otro lado.
+
+Lo que ha cambiado es que, tal y como está ahora el desarrollo con agentes, puedo mover mis _sideprojects_ muchísimo más rápido. Así que los estoy revisitando todos, uno por uno, y le ha llegado el turno al blog.
+
+Hace unos días por fin lo actualicé. Bueno, lo actualizó **Claude Code**, al que le pasé el título de la tarea tal cual lo tenía apuntado en Obsidian: "Actualizar Next.js a la versión 16 en franbosquet.com". Ese fue todo el encargo. La [PR](https://github.com/FrBosquet/fran-bosquet/pull/8) se abrió a las 10:55 y a las 11:31 estaba en `main`.
+
+Así que este post no va de cómo me peleé con la migración, porque no me peleé. Va de lo que me encontré al revisar el diff, que tiene su miga: De las cuatro cosas que hubo que arreglar, dos eran inventos míos.
+
+> Como referencia, todos los cambios que comento están en [este commit](https://github.com/FrBosquet/fran-bosquet/commit/449bd0af2ed7a846eff3ee64d9af7e1a3598cdf4). Si vienes desde la 15 vas a tener menos trabajo que yo, que me he saltado una versión entera.
+
+## Los params ahora son una promesa
+
+Este es el cambio que te va a tocar sí o sí si usas _app router_. En **Next 15** los `params` de las páginas pasaron a ser asíncronos, pero te dejaban seguir leyéndolos a la antigua de manera temporal. En la 16 se acabó la tregua, y hay que hacer `await`.
+
+Así estaba la página de los posts:
+
+```tsx@app/(es)/posts/[slug]/page.tsx
+type Props = {
+  params: {
+    slug: string
+  }
+}
+
+export default async function Page({ params: { slug } }: Props) {
+  const { frontmatter, content } = await getPost(slug, Lang.ES)
+  ...
+}
+```
+
+Y así ha quedado:
+
+```tsx@app/(es)/posts/[slug]/page.tsx
+type Props = {
+  params: Promise<{
+    slug: string
+  }>
+}
+
+export default async function Page({ params }: Props) {
+  const { slug } = await params
+  const { frontmatter, content } = await getPost(slug, Lang.ES)
+  ...
+}
+```
+
+Lo mismo en `generateMetadata` y en las páginas de tags. Como en su día resolví lo de los idiomas duplicando las rutas, aquí ha tocado cambiarlo todo dos veces: Una en español y otra en inglés. En este blog son cuatro archivos, así que tampoco es un drama. Si tienes cuarenta, hay un _codemod_ que te lo hace:
+
+```bash
+npx @next/codemod@canary next-async-request-api .
+```
+
+## Turbopack y mi ñapa con webpack
+
+A partir de **Next 16**, tanto `next dev` como `next build` usan **Turbopack** por defecto. Y si encuentra una configuración de _webpack_ en tu proyecto, el build falla a propósito para que no te lleves sorpresas. ¿Tenía yo una configuración de _webpack_? Por supuesto que sí.
+
+La usaba para dos cosas. La primera, vigilar la carpeta de imágenes y lanzar [el script que las optimiza](/posts/optimizando-imagenes) cada vez que añado una. La segunda era recargar la página al editar un post. Los `.mdx` los leo directamente del disco con `fs`, así que el _bundler_ no sabe ni que existen, y sin ayuda no se entera de que han cambiado. Mi solución de octubre del año pasado fue esta maravilla:
+
+```js@next.config.js
+.on('change', (path) => {
+  console.log(`MDX file changed: ${path}. Triggering rebuild...`)
+  // Touch the posts page to trigger Next.js rebuild
+  const time = new Date()
+  const pagePath = 'app/(es)/posts/[slug]/page.tsx'
+  fs.utimesSync(pagePath, time, time)
+})
+```
+
+En cristiano: Cuando cambiaba un post, le actualizaba la fecha de modificación a la página para que _webpack_ creyera que la había editado y recompilase. Era una trampa como una casa, pero funcionaba. (Solo para la versión en español, por cierto, porque la página en inglés ni la mencionaba).
+
+Pues **Turbopack** no pica. Si el contenido del archivo es el mismo, le da igual la fecha que le pongas.
+
+### Hacerlo bien esta vez
+
+La alternativa es un pequeño _loader_ que se aplica a `lib/posts.ts`, el módulo que lee los posts. Hace dos cosas: Declara cada `.mdx` como dependencia de ese módulo y le añade al final un _hash_ con el contenido de todos ellos.
+
+```js@scripts/posts-dependency-loader.js
+module.exports = function postsDependencyLoader(source) {
+  const hash = createHash('sha1')
+
+  this.addContextDependency(POSTS_DIRECTORY)
+
+  fs.readdirSync(POSTS_DIRECTORY, { recursive: true })
+    .filter((name) => name.endsWith('.mdx'))
+    .sort()
+    .forEach((name) => {
+      const filename = path.join(POSTS_DIRECTORY, name)
+
+      this.addDependency(filename)
+      hash.update(name).update(fs.readFileSync(filename))
+    })
+
+  return `${source}\nexport const postsRevision = '${hash.digest('hex')}'\n`
+}
+```
+
+Nadie importa ese `postsRevision` en ningún sitio, ni falta que hace. Su única función es que, al cambiar un post, cambie también el contenido del módulo. De este modo **Turbopack** ve una modificación de verdad y refresca la página, en los dos idiomas.
+
+Solo queda registrarlo en la configuración, y únicamente en desarrollo:
+
+```js@next.config.js
+module.exports = (phase) => {
+  if (phase !== PHASE_DEVELOPMENT_SERVER) return withMDX(nextConfig)
+
+  watchImages()
+
+  return withMDX({
+    ...nextConfig,
+    turbopack: {
+      rules: {
+        // Refresh the page when a post changes
+        '**/lib/posts.ts': {
+          loaders: ['./scripts/posts-dependency-loader.js']
+        }
+      }
+    }
+  })
+}
+```
+
+Ahí ves también `watchImages`, que es el vigilante de las imágenes de siempre, fuera ya de _webpack_. Me da un poco de rabia reconocerlo, pero es bastante más limpio que lo que tenía. Le estamos contando al _bundler_ de qué depende el módulo, en lugar de engañarlo.
+
+## El linter llevaba ocho meses roto
+
+`next lint` ha desaparecido en esta versión, y ahora tienes que llamar a **ESLint** directamente. El cambio en el `package.json` es una línea:
+
+```json@package.json
+"lint": "eslint ."
+```
+
+A eso súmale pasar el `.eslintrc.json` de toda la vida al nuevo formato plano, `eslint.config.mjs`. Un rato de papeleo y poco más.
+
+Lo bueno viene ahora. Antes de tocar nada, **Claude** pasó el linter para tener una referencia y resulta que ya fallaba. En abril hice un commit titulado "Update deps" (así, con todo lujo de detalles) en el que subí **ESLint** a la versión 10, y el [plugin de Tailwind](https://github.com/francoismassart/eslint-plugin-tailwindcss) que uso no la soporta. ¿Y cómo es que no me di cuenta en ocho meses? Pues porque no lo ejecuté ni una sola vez.
+
+La solución ha sido bajar a **ESLint 9**. Seguro que hay una lección sobre poner el lint en el CI, pero la dejo para otro post que probablemente nunca llegue.
+
+## ¿Y cómo sé que no se ha roto nada?
+
+Este blog no tiene ni un test, así que "el build pasa" no me dice gran cosa. Lo que hizo **Claude** fue guardar la salida de la versión antigua antes de empezar y compararla después con la nueva: Todos los posts, las portadas, algunas páginas de tags, el sitemap y las redirecciones del subdominio en inglés. Mismos códigos de respuesta, mismo texto y mismos metadatos.
+
+Es un truco que te sirve para cualquier web con contenido estático, lo haga una IA o lo hagas tú: Guardas el HTML de antes, guardas el de después y miras las diferencias.
+
+Eso sí, antes de mezclar la PR lo comprobé yo mismo. Que el mismo que ha hecho los cambios te diga que está todo perfecto tiene un valor limitado, y esto ya era así cuando el que los hacía era yo.
+
+De paso aparecieron un par de vergüenzas que ya estaban ahí y que siguen sin arreglar:
+
+- Si entras a un post que no existe, el blog devuelve un error 500 en lugar de un 404. Intento leer el archivo, no está y la página explota.
+
+- Algunos de los tweets que tengo incrustados dan un 403 al hacer el build.
+
+También quedaron cosas sin probar. Las llamadas reales a las APIs de **Perplexity** y **Spotify**, por ejemplo, o que el script de las imágenes salte al añadir una nueva. Lo descubriré cuando le ponga fotos a este post.
+
+## Conclusión
+
+Hemos visto que pasar de **Next 14** a **Next 16** en un proyecto pequeño se reduce a poner unos cuantos `await`, quitar lo que tengas de _webpack_ y llamar a **ESLint** por tu cuenta. La parte de **Next** en sí es bastante mecánica. Lo que da trabajo es todo lo que has ido montando alrededor, y ahí cada uno tiene sus propias ñapas.
+
+¿Volvería a delegarlo? Sí. De hecho, trabajar así ya es parte de mi flujo de trabajo en **Datadog**, así que lo raro hubiese sido hacer el blog a mano.
+
+Pero delegar el trabajo no te libra de revisarlo. No te voy a engañar, el diff no me lo leí línea por línea: Lo miré por encima, buscando los fallos. Y los más vergonzosos de todo este post los había escrito yo hace meses.
+
+Un saludo y gracias por leerme. Nos vemos en la migración a **Next 18**.
